@@ -156,6 +156,79 @@ class TesteSistema(unittest.TestCase):
         self.assertIn("Pagamento pendente.", self.requisicao("GET", caminho, cookie=sessao[0])[2])
         self.assertIn("Esgotado", self.abrir("mercado")[2])
 
+    def test_15_aviso_de_privacidade_e_ofertas_desmarcadas(self):
+        pagina = self.abrir("centro")[2]
+        self.assertIn('href="/privacidade"', pagina)
+        caixa = re.search(r'<input type="checkbox" name="ofertas"[^>]*>', pagina)[0]
+        self.assertNotIn("checked", caixa)
+        self.assertNotIn("required", caixa)
+
+    def test_16_compra_sem_aceitar_ofertas(self):
+        pagina = self.comprar("centro", {"Produto Y": 1})
+        self.assertIn("Pedido confirmado.", pagina)
+        self.assertIn("Receber ofertas: Não", pagina)
+        self.assertRegex(pagina, r"Pedido feito em \d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}")
+
+    def test_17_preferencia_de_ofertas_registrada(self):
+        sessao = self.abrir("centro")
+        cookie, tentativa, _ = sessao
+        dados = urlencode({"loja": "centro", "tentativa": tentativa, "pagamento": "aprovado",
+                           "q:Produto Y": 1, "ofertas": "sim"})
+        status, cabecalhos, _ = self.requisicao("POST", "/pedidos", dados, cookie)
+        self.assertEqual(status, 303)
+        pagina = self.requisicao("GET", cabecalhos["Location"], cookie=cookie)[2]
+        self.assertIn("Receber ofertas: Sim", pagina)
+
+    def test_18_pagina_de_privacidade(self):
+        status, cabecalhos, pagina = self.requisicao("GET", "/privacidade")
+        self.assertEqual(status, 200)
+        self.assertIn("13.709/2018", pagina)
+        self.assertIn("Não pedimos nome, CPF", pagina)
+        self.assertEqual(cabecalhos["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(cabecalhos["X-Frame-Options"], "DENY")
+
+    def test_19_cookie_de_sessao_protegido(self):
+        _, cabecalhos, _ = self.requisicao("GET", "/?loja=centro")
+        cookie = cabecalhos["Set-Cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=Strict", cookie)
+
+    def test_20_decisao_registra_horario(self):
+        sessao, caminho = self.pedido_pendente()
+        self.resolver(caminho, sessao[0], "aprovado")
+        pagina = self.requisicao("GET", caminho, cookie=sessao[0])[2]
+        self.assertIn("Pagamento decidido em", pagina)
+
+    def test_21_solicitacoes_invalidas_sao_rejeitadas(self):
+        cookie, tentativa, _ = self.abrir("centro")
+        _, caminho = self.pedido_pendente()
+        casos = [
+            ("GET", "/admin", None, cookie, 404),
+            ("GET", "/?loja=praia", None, cookie, 404),
+            ("POST", "/admin", "x=1", cookie, 404),
+            ("POST", "/pedidos", "", cookie, 400),
+            ("POST", "/pedidos", "x" * 5000, cookie, 400),
+            ("POST", "/pedidos", urlencode({"loja": "praia", "tentativa": tentativa}), cookie, 400),
+            ("POST", "/pedidos", urlencode({"loja": "centro", "tentativa": "123"}), cookie, 400),
+            ("POST", "/pedidos", urlencode({"loja": "centro", "tentativa": tentativa}), "", 400),
+            ("POST", caminho, urlencode({"decisao": "talvez"}), cookie, 400),
+        ]
+        for metodo, rota, dados, sessao, esperado in casos:
+            with self.subTest(metodo=metodo, rota=rota, dados=(dados or "")[:40]):
+                self.assertEqual(self.requisicao(metodo, rota, dados, sessao)[0], esperado)
+
+    def test_22_arquivos_estaticos(self):
+        for rota, tipo in (("/estilo.css", "text/css"), ("/foto.png", "image/png")):
+            conexao = HTTPConnection("127.0.0.1", self.servidor.server_port, timeout=3)
+            try:
+                conexao.request("GET", rota)
+                resposta = conexao.getresponse()
+                resposta.read()
+            finally:
+                conexao.close()
+            self.assertEqual(resposta.status, 200)
+            self.assertTrue(resposta.getheader("Content-Type").startswith(tipo))
+
 
 if __name__ == "__main__":
     unittest.main()

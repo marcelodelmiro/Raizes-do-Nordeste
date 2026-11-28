@@ -1,0 +1,42 @@
+Latência simulada do pagamento: 200 ms
+
+Usuários simultâneos: 100 | duração: 30 s
+  Finalizações concluídas: 8920 (297.3/s)
+  Tempo médio: 0.290 s | p50: 0.295 s | p95: 0.332 s | máximo: 0.374 s
+  Finalizações em até 2 s: 100.0%
+  Erros técnicos: 0 (0.00%) 
+  Bloqueios esperados (estoque): 0
+  Resultado: APROVADO (meta: p95 <= 2 s e erros < 1%)
+
+Usuários simultâneos: 250 | duração: 30 s
+  Finalizações concluídas: 12476 (415.9/s)
+  Tempo médio: 0.470 s | p50: 0.471 s | p95: 0.603 s | máximo: 0.664 s
+  Finalizações em até 2 s: 100.0%
+  Erros técnicos: 0 (0.00%) 
+  Bloqueios esperados (estoque): 0
+  Resultado: APROVADO (meta: p95 <= 2 s e erros < 1%)
+
+Usuários simultâneos: 500 | duração: 30 s
+  Finalizações concluídas: 13369 (445.6/s)
+  Tempo médio: 0.820 s | p50: 0.796 s | p95: 1.059 s | máximo: 1.222 s
+  Finalizações em até 2 s: 100.0%
+  Erros técnicos: 0 (0.00%) 
+  Bloqueios esperados (estoque): 0
+  Resultado: APROVADO (meta: p95 <= 2 s e erros < 1%)
+
+Usuários simultâneos: 750 | duração: 30 s
+  Finalizações concluídas: 15332 (511.1/s)
+  Tempo médio: 1.060 s | p50: 1.023 s | p95: 1.343 s | máximo: 1.549 s
+  Finalizações em até 2 s: 100.0%
+  Erros técnicos: 0 (0.00%) 
+  Bloqueios esperados (estoque): 0
+  Resultado: APROVADO (meta: p95 <= 2 s e erros < 1%)
+
+Usuários simultâneos: 1000 | duração: 30 s
+  Finalizações concluídas: 15684 (522.8/s)
+  Tempo médio: 1.385 s | p50: 1.365 s | p95: 1.719 s | máximo: 1.946 s
+  Finalizações em até 2 s: 100.0%
+  Erros técnicos: 0 (0.00%) 
+  Bloqueios esperados (estoque): 0
+  Resultado: APROVADO (meta: p95 <= 2 s e erros < 1%)
+

@@ -3,8 +3,10 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from secrets import token_hex
-from threading import Lock
+from time import sleep
 from urllib.parse import parse_qs, urlsplit
+
+from dominio import CARDAPIOS, PAGAMENTOS, Pedidos, reais
 
 SCRIPT_RESUMO = """
 const total = document.querySelector("#total");
@@ -39,65 +41,19 @@ ARQUIVOS = {
     "/foto.png": ("foto.png", "image/png"),
     "/estilo.css": ("estilo.css", "text/css; charset=utf-8"),
 }
-CARDAPIOS = {
-    "centro": {"Produto X": (1850, 4), "Produto Y": (650, 5)},
-    "mercado": {"Produto X": (2000, 3), "Produto Z": (900, 1)},
-}
-PAGAMENTOS = {
-    "aprovado": "Pedido confirmado.",
-    "recusado": "Pagamento recusado. Estoque preservado.",
-    "pendente": "Pagamento pendente. Itens reservados.",
-}
-
-
-def reais(centavos):
-    return f"R$ {centavos // 100},{centavos % 100:02d}"
-
-
-class Pedidos:
-    def __init__(self):
-        self.estoque = {
-            (loja, item): saldo
-            for loja, cardapio in CARDAPIOS.items()
-            for item, (_, saldo) in cardapio.items()
-        }
-        self.registros = {}
-        self.lock = Lock()
-
-    def confirmar(self, chave, loja, quantidades, pagamento):
-        with self.lock:
-            if chave in self.registros:
-                return self.registros[chave]
-            cardapio = CARDAPIOS[loja]
-            if any(item not in cardapio or qtd < 0 for item, qtd in quantidades.items()):
-                raise ValueError("Produto ou quantidade inválida.")
-            itens = {item: qtd for item, qtd in quantidades.items() if qtd}
-            if not itens:
-                raise ValueError("Selecione pelo menos um produto.")
-            if pagamento not in PAGAMENTOS:
-                raise ValueError("Opção de pagamento inválida.")
-            if any(qtd > self.estoque[loja, item] for item, qtd in itens.items()):
-                raise ValueError("Quantidade indisponível na unidade.")
-            total = sum(cardapio[item][0] * qtd for item, qtd in itens.items())
-            if pagamento != "recusado":
-                for item, qtd in itens.items():
-                    self.estoque[loja, item] -= qtd
-            registro = (token_hex(4), loja, itens, total, pagamento)
-            self.registros[chave] = registro
-            return registro
-
-    def resolver(self, chave, decisao):
-        with self.lock:
-            registro = self.registros.get(chave)
-            if registro is None:
-                return False
-            codigo, loja, itens, total, pagamento = registro
-            if pagamento == "pendente":
-                if decisao == "recusado":
-                    for item, qtd in itens.items():
-                        self.estoque[loja, item] += qtd
-                self.registros[chave] = (codigo, loja, itens, total, decisao)
-            return True
+POLITICA = """<article class="politica"><h2>Como usamos seus dados</h2>
+<p>Esta é uma versão de demonstração. Para montar e acompanhar um pedido, usamos apenas:</p>
+<ul>
+<li><strong>Cookie de sessão</strong> (essencial): liga o pedido a este navegador, para que só você possa consultá-lo ou alterá-lo.</li>
+<li><strong>Unidade, itens, quantidades e total</strong>: calcular o valor e preparar o pedido.</li>
+<li><strong>Situação do pagamento</strong>: informar se foi aprovado, recusado ou está pendente. Não pedimos dados bancários.</li>
+<li><strong>Data e hora</strong>: registrar quando o pedido foi feito e quando o pagamento foi decidido.</li>
+<li><strong>Preferência por ofertas</strong>: só é usada para comunicação se você marcar a opção. Ela é opcional e não interfere na compra.</li>
+</ul>
+<p>Não pedimos nome, CPF, telefone, e-mail ou endereço. O histórico de operações guarda o código do pedido, a unidade, a ação e o horário, sem o identificador da sessão.</p>
+<p>Os dados ficam apenas na memória do servidor e são apagados quando ele é reiniciado.</p>
+<p>Base legal: Lei nº 13.709/2018 (LGPD), art. 7º, V (execução do pedido) e art. 7º, I (consentimento, para ofertas).</p>
+<p><a href="/">Voltar ao cardápio</a></p></article>"""
 
 
 class Pagina(BaseHTTPRequestHandler):
@@ -116,6 +72,9 @@ class Pagina(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(dados)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         if cookie:
             self.send_header("Set-Cookie", f"comprador={cookie}; HttpOnly; SameSite=Strict; Path=/")
         self.end_headers()
@@ -178,6 +137,11 @@ class Pagina(BaseHTTPRequestHandler):
 <option value="recusado">Recusado</option>
 <option value="pendente">Pendente</option>
 </select>
+<p class="privacidade">Usamos só os dados do pedido e um cookie de sessão para
+processar e acompanhar sua compra. Não pedimos nome, CPF ou dados bancários.
+<a href="/privacidade">Saiba como usamos seus dados</a>.</p>
+<label class="opcao"><input type="checkbox" name="ofertas" value="sim">
+Quero receber ofertas e novidades (opcional)</label>
 <button>Confirmar pedido</button>
 </aside>
 </form>"""
@@ -194,6 +158,9 @@ class Pagina(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(dados)
             return
+        if url.path == "/privacidade":
+            self.responder(POLITICA)
+            return
         if url.path == "/":
             loja = parse_qs(url.query).get("loja", ["centro"])[0]
             if loja in CARDAPIOS:
@@ -202,12 +169,11 @@ class Pagina(BaseHTTPRequestHandler):
         elif url.path.startswith("/pedidos/"):
             tentativa = url.path.removeprefix("/pedidos/")
             with self.server.pedidos.lock:
-                registro = self.server.pedidos.registros.get((self.comprador(), tentativa))
-            if registro:
-                codigo, loja, itens, total, pagamento = registro
-                lista = "".join(f"<li>{qtd} × {escape(item)}</li>" for item, qtd in itens.items())
+                pedido = self.server.pedidos.registros.get((self.comprador(), tentativa))
+            if pedido:
+                lista = "".join(f"<li>{qtd} × {escape(item)}</li>" for item, qtd in pedido.itens.items())
                 acoes = ""
-                if pagamento == "pendente":
+                if pedido.pagamento == "pendente":
                     caminho = escape(url.path, quote=True)
                     acoes = (
                         f'<form method="post" action="{caminho}">'
@@ -215,11 +181,17 @@ class Pagina(BaseHTTPRequestHandler):
                         '<button name="decisao" value="recusado">Recusar pagamento</button>'
                         '</form>'
                     )
+                formato = "%d/%m/%Y %H:%M:%S"
+                horarios = f"<p>Pedido feito em {pedido.criado_em.strftime(formato)}</p>"
+                if pedido.atualizado_em != pedido.criado_em:
+                    horarios += f"<p>Pagamento decidido em {pedido.atualizado_em.strftime(formato)}</p>"
+                ofertas = "Sim" if pedido.ofertas else "Não"
                 self.responder(
-                    f"<article><h2>Pedido {codigo}</h2><p>Unidade {loja.title()}</p>"
-                    f"<ul>{lista}</ul><p>Total {reais(total)}</p>"
-                    f"<p>{PAGAMENTOS[pagamento]}</p>{acoes}</article>"
-                    f'<p><a href="/?loja={loja}">Voltar ao cardápio</a></p>'
+                    f"<article><h2>Pedido {pedido.codigo}</h2><p>Unidade {pedido.loja.title()}</p>"
+                    f"<ul>{lista}</ul><p>Total {reais(pedido.total)}</p>"
+                    f"<p>{PAGAMENTOS[pedido.pagamento]}</p>{horarios}"
+                    f"<p>Receber ofertas: {ofertas}</p>{acoes}</article>"
+                    f'<p><a href="/?loja={pedido.loja}">Voltar ao cardápio</a></p>'
                 )
                 return
         self.responder("<p>Página ou pedido indisponível.</p>", 404)
@@ -264,9 +236,13 @@ class Pagina(BaseHTTPRequestHandler):
         except ValueError:
             self.cardapio(loja, "Informe quantidades inteiras.", 400)
             return
+        # Simula o tempo de resposta do serviço externo de pagamento (mock).
+        if self.server.latencia_pagamento:
+            sleep(self.server.latencia_pagamento)
         try:
             self.server.pedidos.confirmar(
-                (comprador, tentativa), loja, quantidades, dados.get("pagamento", [""])[0]
+                (comprador, tentativa), loja, quantidades, dados.get("pagamento", [""])[0],
+                ofertas=dados.get("ofertas", [""])[0] == "sim",
             )
         except ValueError as erro:
             self.cardapio(loja, str(erro), 400)
@@ -279,9 +255,15 @@ class Pagina(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def criar_servidor(porta=8000):
-    servidor = ThreadingHTTPServer(("127.0.0.1", porta), Pagina)
+class Servidor(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 1024  # fila maior para suportar picos de acesso
+
+
+def criar_servidor(porta=8000, latencia_pagamento=0.0):
+    servidor = Servidor(("127.0.0.1", porta), Pagina)
     servidor.pedidos = Pedidos()
+    servidor.latencia_pagamento = latencia_pagamento
     return servidor
 
 

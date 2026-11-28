@@ -1,0 +1,9 @@
+Latência simulada do pagamento: 200 ms
+
+Usuários simultâneos: 500 | duração: 900 s
+  Finalizações concluídas: 410934 (456.6/s)
+  Tempo médio: 0.788 s | p50: 0.769 s | p95: 1.024 s | máximo: 1.713 s
+  Finalizações em até 2 s: 100.0%
+  Erros técnicos: 0 (0.00%) 
+  Bloqueios esperados (estoque): 0
+  Resultado: APROVADO (meta: p95 <= 2 s e erros < 1%)

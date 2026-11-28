@@ -28,6 +28,11 @@ button { background: #285440; color: white; border: 0; font-weight: 700; cursor:
 button:hover { background: #223c32; }
 small { color: #57534a; }
 [role=alert] { color: #8e2825; }
+.privacidade { font-size: .85rem; color: #57534a; }
+.privacidade a, .politica a { color: #285440; }
+.opcao { display: flex; gap: .5rem; align-items: flex-start; font-size: .9rem; margin-bottom: .3rem; }
+.opcao input { width: auto; margin-top: .25rem; }
+.politica { max-width: 45rem; }
 :focus-visible { outline: 3px solid #a14f26; outline-offset: 3px; }
 @media (max-width: 650px) { .grade { grid-template-columns: 1fr; } }
 @media (max-width: 400px) { .capa { grid-template-columns: 1fr; } .capa img { width: 6rem; } }
